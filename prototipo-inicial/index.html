@@ -1,0 +1,71 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Urban Cut Studio | Prototipo Inicial</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container nav-flex">
+      <a href="#catalogo" class="brand">Urban Cut Studio</a>
+      <nav aria-label="Navegación principal">
+        <ul class="nav-list">
+          <li><a href="#catalogo">Servicios</a></li>
+          <li><a href="#reservar">Reservar</a></li>
+          <li><a href="#mis-reservas">Mis Reservas</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="catalogo" aria-labelledby="titulo-servicios">
+      <h1 id="titulo-servicios">Catálogo de Servicios</h1>
+      <div id="lista-servicios" class="grid-cards"></div>
+    </section>
+
+    <section id="reservar" aria-labelledby="titulo-reserva" class="card-panel">
+      <h2 id="titulo-reserva">Agendar Cita</h2>
+      <form id="form-reserva" novalidate>
+        <div class="form-group">
+          <label for="select-servicio">Servicio</label>
+          <select id="select-servicio" required></select>
+        </div>
+        <div class="form-group">
+          <label for="select-recurso">Profesional</label>
+          <select id="select-recurso" required>
+            <option value="barbero-1">Carlos Mendoza (Sillón 1)</option>
+            <option value="barbero-2">Mateo Ríos (Sillón 2)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="input-fecha">Fecha (UTC-5)</label>
+          <input type="date" id="input-fecha" required />
+        </div>
+        <div class="form-group">
+          <label for="select-hora">Horario disponible</label>
+          <select id="select-hora" required>
+            <option value="09:00">09:00</option>
+            <option value="10:00">10:00</option>
+            <option value="11:00">11:00</option>
+          </select>
+        </div>
+        <p id="mensaje-feedback" role="alert" aria-live="polite"></p>
+        <button type="submit" class="btn-primary">Confirmar Reserva</button>
+      </form>
+    </section>
+
+    <section id="mis-reservas" aria-labelledby="titulo-mis-reservas">
+      <h2 id="titulo-mis-reservas">Reservas Registradas</h2>
+      <ul id="lista-reservas"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Urban Cut Studio · Horario: America/Guayaquil (UTC-5)</p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

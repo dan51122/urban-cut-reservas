@@ -1,0 +1,19 @@
+﻿:root { --bg: #f8fafc; --surface: #ffffff; --primary: #0f172a; --accent: #2563eb; --danger: #dc2626; --success: #16a34a; --border: #cbd5e1; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--primary); line-height: 1.5; }
+.container { max-width: 960px; margin: 0 auto; padding: 1rem; }
+.topbar { background: var(--primary); color: #fff; }
+.nav-flex { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+.brand { color: #fff; font-weight: 700; text-decoration: none; font-size: 1.2rem; }
+.nav-list { list-style: none; display: flex; gap: 1rem; padding: 0; margin: 0; }
+.nav-list a { color: #e2e8f0; text-decoration: none; }
+.nav-list a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.grid-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+.card, .card-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
+.form-group { display: flex; flex-direction: column; margin-bottom: 1rem; }
+label { font-weight: 600; margin-bottom: 0.25rem; }
+input, select, button { padding: 0.6rem; font-size: 1rem; border-radius: 6px; border: 1px solid var(--border); }
+.btn-primary { background: var(--accent); color: #fff; border: none; cursor: pointer; font-weight: 600; }
+.error { color: var(--danger); font-weight: 600; }
+.ok { color: var(--success); font-weight: 600; }
+.footer { text-align: center; padding: 1.5rem; font-size: 0.9rem; color: #475569; }
