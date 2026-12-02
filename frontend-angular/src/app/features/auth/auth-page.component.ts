@@ -1,79 +1,130 @@
 ﻿import { Component, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 
 @Component({
   selector: 'app-auth-page',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule],
+  imports: [FormsModule],
   template: `
-    <div class="card" style="max-width: 440px; margin: 2rem auto;">
-      <h1>{{ isRegister() ? 'Crear Cuenta de Cliente' : 'Iniciar Sesión' }}</h1>
-      <form [formGroup]="form" (ngSubmit)="submit()">
-        @if (isRegister()) {
-          <div class="field">
-            <label for="fullName">Nombre completo</label>
-            <input id="fullName" formControlName="fullName" placeholder="Ej. Ana Pérez" />
-          </div>
+    <div class="container" style="max-width:460px; margin-top:1.5rem;">
+      <div class="card">
+        <div style="text-align:center; margin-bottom:1.25rem;">
+          <span class="badge badge-gold">ACCESO DE CLIENTES Y ADMINISTRACIÓN</span>
+          <h1 style="font-size:1.85rem; margin:0.5rem 0 0.25rem;">
+            {{ isRegisterMode() ? 'Crear Cuenta de Cliente' : 'Iniciar Sesión' }}
+          </h1>
+          <p style="margin:0; color:var(--text-muted); font-size:0.9rem;">
+            {{ isRegisterMode()
+              ? 'Regístrate para agendar y gestionar tus citas en Urban Cut Studio.'
+              : 'Ingresa tus credenciales para reservar o administrar el estudio.' }}
+          </p>
+        </div>
+
+        @if (errorMsg()) {
+          <div class="alert alert-error" role="alert">{{ errorMsg() }}</div>
         }
-        <div class="field">
-          <label for="email">Correo electrónico</label>
-          <input id="email" type="email" formControlName="email" placeholder="correo@ejemplo.com" />
+
+        <form (ngSubmit)="onSubmit()">
+          @if (isRegisterMode()) {
+            <div class="form-group">
+              <label for="input-fullname">Nombre completo</label>
+              <input
+                id="input-fullname"
+                type="text"
+                class="form-control"
+                [(ngModel)]="fullName"
+                name="fullName"
+                placeholder="Ej. Juan Pérez"
+                required
+              />
+            </div>
+          }
+
+          <div class="form-group">
+            <label for="input-email">Correo electrónico</label>
+            <input
+              id="input-email"
+              type="email"
+              class="form-control"
+              [(ngModel)]="email"
+              name="email"
+              placeholder="correo@ejemplo.com"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="input-password">Contraseña (mínimo 6 caracteres)</label>
+            <input
+              id="input-password"
+              type="password"
+              class="form-control"
+              [(ngModel)]="password"
+              name="password"
+              placeholder="••••••"
+              required
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="width:100%;" [disabled]="loading()">
+            {{ loading() ? 'Procesando...' : (isRegisterMode() ? 'Registrarme como Cliente' : 'Ingresar') }}
+          </button>
+        </form>
+
+        <div style="text-align:center; margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--border);">
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            (click)="toggleMode()"
+          >
+            {{ isRegisterMode() ? '¿Ya tienes cuenta? Inicia sesión' : '¿Nuevo cliente? Regístrate aquí' }}
+          </button>
         </div>
-        <div class="field">
-          <label for="password">Contraseña (mín. 6 caracteres)</label>
-          <input id="password" type="password" formControlName="password" />
-        </div>
-        @if (errorMsg()) { <p class="alert-err" role="alert">{{ errorMsg() }}</p> }
-        <button type="submit" [disabled]="form.invalid || loading()">
-          {{ loading() ? 'Procesando...' : (isRegister() ? 'Registrarme' : 'Entrar') }}
-        </button>
-      </form>
-      <p style="margin-top: 1rem;">
-        <button type="button" class="btn-secondary" (click)="toggleMode()">
-          {{ isRegister() ? '¿Ya tienes cuenta? Inicia sesión' : '¿Nuevo cliente? Regístrate aquí' }}
-        </button>
-      </p>
+      </div>
     </div>
   `
 })
 export class AuthPageComponent {
-  private fb = inject(FormBuilder);
-  private auth = inject(AuthService);
+  private authService = inject(AuthService);
   private router = inject(Router);
 
-  isRegister = signal(false);
+  isRegisterMode = signal(false);
+  fullName = '';
+  email = '';
+  password = '';
   loading = signal(false);
   errorMsg = signal('');
 
-  form = this.fb.group({
-    fullName: [''],
-    email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(6)]]
-  });
-
   toggleMode() {
-    this.isRegister.update(v => !v);
+    this.isRegisterMode.update(v => !v);
     this.errorMsg.set('');
   }
 
-  async submit() {
-    if (this.form.invalid) return;
-    this.loading.set(true);
+  async onSubmit() {
     this.errorMsg.set('');
-    const { fullName, email, password } = this.form.value;
+
+    if (!this.email.includes('@') || this.password.length < 6) {
+      this.errorMsg.set('Ingresa un correo válido y una contraseña de al menos 6 caracteres.');
+      return;
+    }
+
+    if (this.isRegisterMode() && this.fullName.trim().length < 3) {
+      this.errorMsg.set('Ingresa tu nombre completo (mínimo 3 caracteres).');
+      return;
+    }
+
+    this.loading.set(true);
     try {
-      if (this.isRegister()) {
-        if (!fullName?.trim()) throw new Error('Ingresa tu nombre completo.');
-        await this.auth.register(fullName.trim(), email!, password!);
+      if (this.isRegisterMode()) {
+        await this.authService.registerClient(this.fullName.trim(), this.email.trim(), this.password);
       } else {
-        await this.auth.login(email!, password!);
+        await this.authService.login(this.email.trim(), this.password);
       }
       this.router.navigate(['/catalogo']);
-    } catch (e: any) {
-      this.errorMsg.set(e.message || 'Error de autenticación.');
+    } catch (err: any) {
+      this.errorMsg.set('No se pudo autenticar. Verifica tus credenciales o si el correo ya está registrado.');
     } finally {
       this.loading.set(false);
     }

@@ -1,14 +1,24 @@
 ﻿import { Injectable } from '@angular/core';
-import { collection, addDoc, getDocs, query, where, updateDoc, doc } from 'firebase/firestore';
+import {
+  collection, getDocs, addDoc, updateDoc, doc, query, where
+} from 'firebase/firestore';
 import { db } from './firebase.config';
-import { Booking, ResourceItem, ServiceItem } from '../models/models';
+import { BookingItem, BookingStatus, ResourceItem, ServiceItem } from '../models/models';
+
+export interface TimeSlot {
+  startStr: string;
+  endStr: string;
+  startMs: number;
+  endMs: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class BookingService {
-  private readonly TZ_OFFSET = '-05:00';
+
+  readonly TIMEZONE_LABEL = 'America/Guayaquil (UTC-5)';
 
   toGuayaquilMs(dateStr: string, timeStr: string): number {
-    return new Date(`${dateStr}T${timeStr}:00${this.TZ_OFFSET}`).getTime();
+    return new Date(`${dateStr}T${timeStr}:00-05:00`).getTime();
   }
 
   minutesToTimeStr(totalMinutes: number): string {
@@ -22,98 +32,140 @@ export class BookingService {
     return h * 60 + m;
   }
 
-  async getAvailableSlots(dateStr: string, service: ServiceItem, resource: ResourceItem): Promise<string[]> {
-    if (!service.active || !resource.active) return [];
-    if (!resource.compatibleServiceIds.includes(service.id!)) return [];
-
-    const dayOfWeek = new Date(`${dateStr}T12:00:00${this.TZ_OFFSET}`).getDay();
-    const daySchedule = resource.schedule[dayOfWeek];
-    if (!daySchedule) return [];
-
-    const existing = await this.getConfirmedByResourceAndDate(resource.id!, dateStr);
-    const startMin = this.timeStrToMinutes(daySchedule.start);
-    const endMin = this.timeStrToMinutes(daySchedule.end);
-    const nowMs = Date.now();
-    const slots: string[] = [];
-
-    for (let cursor = startMin; cursor + service.durationMin <= endMin; cursor += 15) {
-      const slotStart = this.minutesToTimeStr(cursor);
-      const slotEnd = this.minutesToTimeStr(cursor + service.durationMin);
-      const newStartMs = this.toGuayaquilMs(dateStr, slotStart);
-      const newEndMs = this.toGuayaquilMs(dateStr, slotEnd);
-
-      if (newStartMs <= nowMs) continue;
-      const overlap = existing.some(b => newStartMs < b.endMs && newEndMs > b.startMs);
-      if (!overlap) slots.push(slotStart);
-    }
-    return slots;
+  getDayOfWeekGuayaquil(dateStr: string): number {
+    return new Date(`${dateStr}T12:00:00-05:00`).getUTCDay();
   }
 
-  async getConfirmedByResourceAndDate(resourceId: string, dateStr: string): Promise<Booking[]> {
-    const q = query(collection(db, 'bookings'), where('resourceId', '==', resourceId));
+  getTodayGuayaquilStr(): string {
+    const nowUtc5 = new Date(Date.now() - 5 * 60 * 60 * 1000);
+    return nowUtc5.toISOString().split('T')[0];
+  }
+
+  // Regla central: existe solapamiento si nuevoInicio < finExistente y nuevoFin > inicioExistente
+  hasOverlap(
+    newStartMs: number,
+    newEndMs: number,
+    existingBookings: BookingItem[]
+  ): boolean {
+    return existingBookings.some(
+      b => b.status === 'CONFIRMADA' && newStartMs < b.endMs && newEndMs > b.startMs
+    );
+  }
+
+  // Consulta por fecha y filtra recurso/estado en memoria (evita errores de índice compuesto en Firestore)
+  async getConfirmedBookingsForResourceDate(
+    resourceId: string,
+    dateStr: string
+  ): Promise<BookingItem[]> {
+    const q = query(
+      collection(db, 'bookings'),
+      where('dateStr', '==', dateStr)
+    );
     const snap = await getDocs(q);
     return snap.docs
-      .map(d => ({ id: d.id, ...d.data() } as Booking))
-      .filter(b => b.dateStr === dateStr && b.status === 'CONFIRMADA');
+      .map(d => ({ id: d.id, ...(d.data() as BookingItem) }))
+      .filter(b => b.resourceId === resourceId && b.status === 'CONFIRMADA');
   }
 
-  async createBooking(
-    client: { uid: string; fullName: string },
+  async getAvailableSlots(
     service: ServiceItem,
     resource: ResourceItem,
-    dateStr: string,
-    startTimeStr: string
-  ): Promise<void> {
-    if (!service.active || !resource.active) throw new Error('Servicio o recurso inactivo.');
-    const endTimeStr = this.minutesToTimeStr(this.timeStrToMinutes(startTimeStr) + service.durationMin);
-    const newStartMs = this.toGuayaquilMs(dateStr, startTimeStr);
-    const newEndMs = this.toGuayaquilMs(dateStr, endTimeStr);
+    dateStr: string
+  ): Promise<TimeSlot[]> {
+    if (!service.active || !resource.active) return [];
 
-    if (newStartMs <= Date.now()) throw new Error('El horario debe ser futuro.');
-
-    const existing = await this.getConfirmedByResourceAndDate(resource.id!, dateStr);
-    if (existing.some(b => newStartMs < b.endMs && newEndMs > b.startMs)) {
-      throw new Error('Horario ocupado: ya existe una reserva confirmada en ese intervalo.');
+    if (
+      resource.compatibleServiceIds &&
+      resource.compatibleServiceIds.length > 0 &&
+      service.id &&
+      !resource.compatibleServiceIds.includes(service.id)
+    ) {
+      return [];
     }
 
-    const payload: Omit<Booking, 'id'> = {
-      clientId: client.uid,
-      clientName: client.fullName,
-      serviceId: service.id!,
-      serviceName: service.name,
-      resourceId: resource.id!,
-      resourceName: resource.name,
-      dateStr,
-      startTimeStr,
-      endTimeStr,
-      startMs: newStartMs,
-      endMs: newEndMs,
+    const dayOfWeek = this.getDayOfWeekGuayaquil(dateStr);
+    const daySchedule = resource.schedule?.[dayOfWeek];
+    if (!daySchedule || !daySchedule.enabled) return [];
+
+    const openMin = this.timeStrToMinutes(daySchedule.start);
+    const closeMin = this.timeStrToMinutes(daySchedule.end);
+    const duration = service.durationMin;
+    const nowMs = Date.now();
+
+    const existing = await this.getConfirmedBookingsForResourceDate(resource.id!, dateStr);
+    const freeSlots: TimeSlot[] = [];
+
+    for (let startMin = openMin; startMin + duration <= closeMin; startMin += 30) {
+      const endMin = startMin + duration;
+      const startStr = this.minutesToTimeStr(startMin);
+      const endStr = this.minutesToTimeStr(endMin);
+      const startMs = this.toGuayaquilMs(dateStr, startStr);
+      const endMs = this.toGuayaquilMs(dateStr, endStr);
+
+      if (startMs > nowMs && !this.hasOverlap(startMs, endMs, existing)) {
+        freeSlots.push({ startStr, endStr, startMs, endMs });
+      }
+    }
+
+    return freeSlots;
+  }
+
+  async createBooking(data: {
+    clientId: string;
+    clientName: string;
+    service: ServiceItem;
+    resource: ResourceItem;
+    dateStr: string;
+    slot: TimeSlot;
+  }): Promise<void> {
+    if (data.slot.startMs <= Date.now()) {
+      throw new Error('No se pueden agendar horarios pasados.');
+    }
+
+    const existing = await this.getConfirmedBookingsForResourceDate(
+      data.resource.id!,
+      data.dateStr
+    );
+
+    if (this.hasOverlap(data.slot.startMs, data.slot.endMs, existing)) {
+      throw new Error('El horario seleccionado ya fue ocupado. Elige otra franja.');
+    }
+
+    const booking: Omit<BookingItem, 'id'> = {
+      clientId: data.clientId,
+      clientName: data.clientName,
+      serviceId: data.service.id!,
+      serviceName: data.service.name,
+      resourceId: data.resource.id!,
+      resourceName: data.resource.name,
+      dateStr: data.dateStr,
+      startTimeStr: data.slot.startStr,
+      endTimeStr: data.slot.endStr,
+      startMs: data.slot.startMs,
+      endMs: data.slot.endMs,
       status: 'CONFIRMADA',
       createdAtMs: Date.now()
     };
-    await addDoc(collection(db, 'bookings'), payload);
+
+    await addDoc(collection(db, 'bookings'), booking);
   }
 
-  async getBookingsByClient(clientId: string): Promise<Booking[]> {
+  async getClientBookings(clientId: string): Promise<BookingItem[]> {
     const q = query(collection(db, 'bookings'), where('clientId', '==', clientId));
     const snap = await getDocs(q);
-    return snap.docs.map(d => ({ id: d.id, ...d.data() } as Booking)).sort((a, b) => b.startMs - a.startMs);
+    return snap.docs
+      .map(d => ({ id: d.id, ...(d.data() as BookingItem) }))
+      .sort((a, b) => b.startMs - a.startMs);
   }
 
-  async getAllBookings(): Promise<Booking[]> {
+  async getAllBookings(): Promise<BookingItem[]> {
     const snap = await getDocs(collection(db, 'bookings'));
-    return snap.docs.map(d => ({ id: d.id, ...d.data() } as Booking)).sort((a, b) => b.startMs - a.startMs);
+    return snap.docs
+      .map(d => ({ id: d.id, ...(d.data() as BookingItem) }))
+      .sort((a, b) => b.startMs - a.startMs);
   }
 
-  async cancelBooking(booking: Booking, isAdmin: boolean): Promise<void> {
-    if (booking.status !== 'CONFIRMADA') throw new Error('Solo se cancelan reservas confirmadas.');
-    if (!isAdmin && booking.startMs <= Date.now()) throw new Error('No puedes cancelar una reserva ya iniciada.');
-    await updateDoc(doc(db, 'bookings', booking.id!), { status: 'CANCELADA' });
-  }
-
-  async markAsAttended(booking: Booking): Promise<void> {
-    if (booking.status !== 'CONFIRMADA') throw new Error('Solo reservas confirmadas.');
-    if (booking.endMs > Date.now()) throw new Error('Aún no finaliza el intervalo de esta reserva.');
-    await updateDoc(doc(db, 'bookings', booking.id!), { status: 'ATENDIDA' });
+  async updateBookingStatus(bookingId: string, status: BookingStatus): Promise<void> {
+    await updateDoc(doc(db, 'bookings', bookingId), { status });
   }
 }
